@@ -437,4 +437,45 @@ public class POJONodeTest extends NodeTestBase
         assertThat(node.asDecimal(BigDecimal.ONE)).isEqualTo(BigDecimal.valueOf(2.5));
         assertThat(node.asDecimalOpt()).hasValue(BigDecimal.valueOf(2.5));
     }
+
+    // Range must be checked before truncating fraction, as `DoubleNode` and
+    // `DecimalNode` do: used to truncate first, so that, say, 32767.5 was in `short` range
+    @Test
+    public void shortAndIntAccessorsCheckRangeBeforeTruncation()
+    {
+        for (Number outOfShort : new Number[] { 32767.5, -32768.5, 32767.5f,
+                new BigDecimal("32767.5"), new BigDecimal("-32768.25") }) {
+            POJONode n = new POJONode(outOfShort);
+            assertThatThrownBy(() -> n.asShort())
+                .isInstanceOf(JsonNodeException.class)
+                .hasMessageContaining("range");
+            assertThat(n.asShort((short) 42)).isEqualTo((short) 42);
+            assertThat(n.asShortOpt()).isNotPresent();
+            // still fine for `int`
+            assertThat(n.asInt()).isEqualTo(outOfShort.intValue());
+        }
+        for (Number outOfInt : new Number[] { 2147483647.5, -2147483648.5,
+                new BigDecimal("2147483647.5"), new BigDecimal("-2147483648.5") }) {
+            POJONode n = new POJONode(outOfInt);
+            assertThatThrownBy(() -> n.asInt())
+                .isInstanceOf(JsonNodeException.class)
+                .hasMessageContaining("range");
+            assertThat(n.asInt(42)).isEqualTo(42);
+            assertThat(n.asIntOpt()).isNotPresent();
+            // still fine for `long`
+            assertThat(n.asLong()).isEqualTo(outOfInt.longValue());
+            // consistent with `DoubleNode`/`DecimalNode`
+            JsonNode numeric = (outOfInt instanceof BigDecimal bd) ? DecimalNode.valueOf(bd)
+                    : DoubleNode.valueOf(outOfInt.doubleValue());
+            assertThat(numeric.asIntOpt()).isNotPresent();
+        }
+        // values at the bounds, with fraction truncated toward zero, still accepted
+        assertThat(new POJONode(32766.9).asShort()).isEqualTo((short) 32766);
+        assertThat(new POJONode(-32767.9).asShort()).isEqualTo((short) -32767);
+        assertThat(new POJONode(new BigDecimal("2147483646.75")).asInt()).isEqualTo(2147483646);
+        assertThat(new POJONode(Short.MAX_VALUE).asShort()).isEqualTo(Short.MAX_VALUE);
+        assertThat(new POJONode(Integer.MIN_VALUE).asInt()).isEqualTo(Integer.MIN_VALUE);
+        assertThat(new POJONode((double) Integer.MIN_VALUE).asInt()).isEqualTo(Integer.MIN_VALUE);
+        assertThat(new POJONode(Double.NaN).asIntOpt()).isNotPresent();
+    }
 }
