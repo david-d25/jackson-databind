@@ -120,25 +120,28 @@ public class InstantDeserTest extends DateTimeTestBase
             assertThrows(DateTimeParseException.class, () -> READER.readValue(input), input);
         }
 
-        // InstantDeserializer currently uses BigDecimal.longValue() which has surprising behavior
-        // for numbers outside the range of Long.  Numbers less than 1e64 will result in the lower 64 bits.
-        // Numbers at or above 1e64 will always result in zero.
-        for (String input : new String[] { "1e64", "-1e64" }) {
-            assertEquals(0, READER.<Instant>readValue(input).getEpochSecond(), input);
+        // Values outside of `long` range must fail, not silently wrap around
+        // (used to keep only the lower 64 bits; or result in zero at or above 1e64)
+        for (String input : new String[] { "18446744073709551617.5", "-18446744073709551615.0",
+                "1e19", "-1e19", "1e64", "-1e64" }) {
+            assertThrows(DateTimeParseException.class, () -> READER.readValue(input), input);
         }
     }
 
     /**
-     * Numbers with very large (positive or negative) exponents can take a long time,
-     * but still result in zero.
+     * Numbers with very large (positive or negative) exponents must not take a long time:
+     * very negative exponents result in zero, very positive ones are out of range.
      * https://github.com/FasterXML/jackson-databind/issues/2141
      */
     @Timeout(value = 800, unit = TimeUnit.MILLISECONDS)
     @Test
     public void testDeserializationAsFloatLargeExponents() throws Exception
     {
-        for (String input : new String[] { "1e10000000", "-1e10000000", "1e-10000000", "-1e-10000000" }) {
+        for (String input : new String[] { "1e-10000000", "-1e-10000000" }) {
             assertEquals(0, READER.<Instant>readValue(input).getEpochSecond(), input);
+        }
+        for (String input : new String[] { "1e10000000", "-1e10000000" }) {
+            assertThrows(DateTimeParseException.class, () -> READER.readValue(input), input);
         }
     }
 

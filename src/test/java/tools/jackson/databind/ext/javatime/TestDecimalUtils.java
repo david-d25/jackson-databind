@@ -80,11 +80,30 @@ public class TestDecimalUtils extends DateTimeTestBase
         checkExtractSecondsAndNanos(-22704862L, 599000000, new BigDecimal("-22704862.599000000"));
     }
 
+    // Very large exponents must be handled quickly: negative ones result in zero,
+    // positive ones are out of range (used to also result in zero)
     @Timeout(value = 100, unit = TimeUnit.MILLISECONDS)
     @Test
     public void testExtractSecondsAndNanos07()
     {
-        BigDecimal value = new BigDecimal("1e10000000");
-        checkExtractSecondsAndNanos(0L, 0, value);
+        checkExtractSecondsAndNanos(0L, 0, new BigDecimal("1e-10000000"));
+        assertThrows(ArithmeticException.class,
+                () -> checkExtractSecondsAndNanos(0L, 0, new BigDecimal("1e10000000")));
+        assertThrows(ArithmeticException.class,
+                () -> checkExtractSecondsAndNanos(0L, 0, new BigDecimal("-1e10000000")));
+    }
+
+    // Seconds outside of `long` range must fail, not keep just the lower 64 bits
+    @Test
+    public void testExtractSecondsAndNanosOverflow()
+    {
+        checkExtractSecondsAndNanos(Long.MAX_VALUE, 999000000,
+                new BigDecimal(Long.MAX_VALUE + ".999"));
+        checkExtractSecondsAndNanos(Long.MIN_VALUE, 0, new BigDecimal(Long.MIN_VALUE + ".0"));
+        for (String input : new String[] { "9223372036854775808", "-9223372036854775809.5",
+                "18446744073709551617.5", "1e19", "1e63", "1e64" }) {
+            assertThrows(ArithmeticException.class,
+                    () -> checkExtractSecondsAndNanos(0L, 0, new BigDecimal(input)), input);
+        }
     }
 }
